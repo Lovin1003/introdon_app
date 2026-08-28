@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>オンライン早押しイントロドン</title>
+  <style>
+    body { font-family: sans-serif; background: #f0f2f5; margin: 0; padding: 15px; }
+    .container { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 15px; }
+    .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; }
+    input, button { font-size: 1rem; padding: 10px; margin: 5px; border-radius: 5px; border: 1px solid #ccc; }
+    .btn-buzz { background-color: #dc3545; color: white; font-size: 2.5rem; width: 100%; height: 120px; border: none; border-radius: 15px; cursor: pointer; }
+    .btn-buzz:disabled { background-color: #ccc; cursor: not-allowed; }
+    .btn-action { background-color: #007bff; color: white; border: none; cursor: pointer; }
+    .btn-correct { background-color: #28a745; color: white; border: none; font-size: 1.2rem; padding: 10px 20px; }
+    .btn-wrong { background-color: #dc3545; color: white; border: none; font-size: 1.2rem; padding: 10px 20px; }
+    #status { font-size: 1.3rem; font-weight: bold; margin: 15px 0; color: #333; }
+    #hostControls { border: 2px dashed #007bff; padding: 15px; border-radius: 8px; background: #eef6ff; }
+    
+    /* メンバー＆スコア一覧テーブル */
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+    th { background-color: #007bff; color: white; }
+    .answering { background-color: #ffeb3b; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <!-- 入室画面 -->
+  <div id="joinPanel" class="card">
+    <h2>オンライン・イントロドン</h2>
+    <input type="text" id="roomId" placeholder="ルーム名 (例: room1)"><br>
+    <input type="text" id="userName" placeholder="あなたの名前"><br>
+    <label><input type="checkbox" id="isHost"> 司会者（ホスト）として参加</label><br><br>
+    <button class="btn-action" onclick="joinRoom()">入室する</button>
+  </div>
+
+  <!-- メインゲーム画面 -->
+  <div id="gamePanel" class="card" style="display: none;">
+    
+    <!-- 司会者エリア -->
+    <div id="hostControls" style="display: none;">
+      <h3>【司会者メニュー】</h3>
+      <p>プレイリスト（フォルダ）を選択：</p>
+      <input type="file" id="folderInput" webkitdirectory directory multiple accept="audio/*"><br>
+      <button class="btn-action" onclick="shufflePlaylist()">🔀 シャッフル</button>
+      <button class="btn-action" onclick="startPlay()">▶ 出題（再生）</button>
+      <button class="btn-action" onclick="nextTrack()">⏭ 次の曲へ</button>
+
+      <!-- 正誤判定ボタン -->
+      <div id="judgeArea" style="margin-top: 15px; display: none;">
+        <h4>判定してください：</h4>
+        <button class="btn-correct" onclick="judge(true)">⭕ 正解 (+10pt)</button>
+        <button class="btn-wrong" onclick="judge(false)">❌ 不正解 (-5pt)</button>
+      </div>
+    </div>
+
+    <!-- ステータス表示 -->
+    <div id="trackInfo">曲情報: 未読み込み</div>
+    <div id="status">部屋に入室しました</div>
+
+    <!-- 早押しボタン -->
+    <button id="buzzBtn" class="btn-buzz" onclick="buzz()" disabled>押す！</button>
+    <audio id="audioPlayer"></audio>
+
+    <!-- 参加者＆スコア一覧 -->
+    <h3>メンバー＆スコア</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>名前</th>
+          <th>役割</th>
+          <th>ポイント</th>
+        </tr>
+      </thead>
+      <tbody id="userListTable"></tbody>
+    </table>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  const socket = io();
+  let currentRoom = "";
+  let isHostUser = false;
+  let mySocketId = "";
+
+  const audioPlayer = document.getElementById('audioPlayer');
+  const buzzBtn = document.getElementById('buzzBtn');
+  const statusDiv = document.getElementById('status');
+  const trackInfoDiv = document.getElementById('trackInfo');
+
+  socket.on('connect', () => { mySocketId = socket.id; });
+
+  function joinRoom() {
+    currentRoom = document.getElementById('roomId').value.trim();
+    const userName = document.getElementById('userName').value.trim();
+    isHostUser = document.getElementById('isHost').checked;
+
+    if (!currentRoom || !userName) {
+      alert("ルーム名と名前を入力してください");
+      return;
+    }
+
+    socket.emit('joinRoom', { roomId: currentRoom, userName, isHost: isHostUser });
+
+    document.getElementById('joinPanel').style.display = 'none';
+    document.getElementById('gamePanel').style.display = 'block';
+
+    if (isHostUser) {
+      document.getElementById('hostControls').style.display = 'block';
+    }
+  }
+
+  // フォルダ読み込み（ホストのみ）
+  document.getElementById('folderInput').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files).filter(f => f.type.startsWith('audio/') || f.name.endsWith('.mp3'));
+    if (files.length === 0) {
+      alert("MP3ファイルが見つかりませんでした");
+      return;
+    }
+
+    statusDiv.textContent = "フォルダを読み込み中...";
+    const fileDataList = [];
+
+    for (const file of files) {
+      const data = await readFileAsDataURL(file);
+      fileDataList.push({ name: file.name, data });
+    }
+
+    const folderName = files[0].webkitRelativePath.split('/')[0] || "フォルダ";
+    socket.emit('loadPlaylist', { roomId: currentRoom, playlistName: folderName, files: fileDataList });
+  });
+
+  function readFileAsDataURL(file) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => resolve(e.target.result);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function shufflePlaylist() { socket.emit('shufflePlaylist', currentRoom); }
+  function startPlay() { socket.emit('startPlay', currentRoom); }
+  function nextTrack() { socket.emit('nextTrack', currentRoom); }
+  function buzz() { socket.emit('buzz', currentRoom); }
+
+  function judge(isCorrect) {
+    socket.emit('judge', { roomId: currentRoom, isCorrect });
+    document.getElementById('judgeArea').style.display = 'none';
+  }
+
+  // 全端末：曲のセット完了
+  socket.on('trackLoaded', ({ trackIndex, totalTracks, audioData, trackName }) => {
+    audioPlayer.src = audioData;
+    trackInfoDiv.textContent = `進捗: ${trackIndex} / ${totalTracks} 曲`;
+    statusDiv.textContent = "出題準備完了！";
+    statusDiv.style.color = "#333";
+    buzzBtn.disabled = true;
+    document.getElementById('judgeArea').style.display = 'none';
+  });
+
+  // 全端末：再生開始
+  socket.on('play', () => {
+    audioPlayer.currentTime = 0;
+    audioPlayer.play().catch(() => {});
+    statusDiv.textContent = "♪ 再生中...";
+    statusDiv.style.color = "#28a745";
+    buzzBtn.disabled = false;
+  });
+
+  // 全端末：誰かが押した
+  socket.on('buzzed', ({ winnerId, winnerName }) => {
+    audioPlayer.pause();
+    buzzBtn.disabled = true;
+    statusDiv.textContent = `【回答権】 ${winnerName} さん！`;
+    statusDiv.style.color = "#dc3545";
+
+    if (isHostUser) {
+      document.getElementById('judgeArea').style.display = 'block';
+    }
+  });
+
+  // 全端末：判定結果
+  socket.on('judged', ({ isCorrect, winnerName, currentTrackName }) => {
+    if (isCorrect) {
+      statusDiv.textContent = `⭕ 正解！ (曲名: ${currentTrackName})`;
+      statusDiv.style.color = "#28a745";
+    } else {
+      statusDiv.textContent = `❌ 不正解！ (${winnerName})`;
+      statusDiv.style.color = "#dc3545";
+    }
+  });
+
+  // メンバー＆スコア表更新
+  socket.on('roomStateUpdate', ({ users }) => {
+    const tbody = document.getElementById('userListTable');
+    tbody.innerHTML = "";
+
+    users.forEach(u => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${u.name}</td>
+        <td>${u.isHost ? '司会者' : '解答者'}</td>
+        <td><strong>${u.score} pt</strong></td>
+      `;
+      tbody.appendChild(tr);
+    });
+  });
+
+  // キーボードのスペースキー対応
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !buzzBtn.disabled) {
+      e.preventDefault();
+      buzz();
+    }
+  });
+</script>
+
+</body>
+</html>
