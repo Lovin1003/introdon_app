@@ -8,7 +8,6 @@ const io = new Server(server, { maxHttpBufferSize: 1e8 });
 
 app.use(express.static('public'));
 
-// ルームごとの状態管理
 const rooms = {};
 
 io.on('connection', (socket) => {
@@ -21,7 +20,7 @@ io.on('connection', (socket) => {
 
     if (!rooms[roomId]) {
       rooms[roomId] = {
-        users: {},      // { socketId: { name, score, isHost } }
+        users: {},
         isBuzzed: false,
         currentBuzzer: null,
         playlist: [],
@@ -29,7 +28,6 @@ io.on('connection', (socket) => {
       };
     }
 
-    // ユーザー情報の追加
     rooms[roomId].users[socket.id] = {
       name: userName,
       score: 0,
@@ -39,22 +37,16 @@ io.on('connection', (socket) => {
     updateRoomState(roomId);
   });
 
-  // プレイリストのセットアップ（フォルダ読み込み）
-  socket.on('loadPlaylist', ({ roomId, playlistName, files }) => {
+  // プレイリスト読み込み
+  socket.on('loadPlaylist', ({ roomId, files }) => {
     const room = rooms[roomId];
     if (!room) return;
 
-    room.playlist = files; // [{ name, data }, ...]
+    room.playlist = files;
     room.currentIndex = 0;
     room.isBuzzed = false;
     room.currentBuzzer = null;
 
-    io.to(roomId).emit('playlistUpdated', {
-      playlistName,
-      totalTracks: files.length
-    });
-    
-    // 最初の曲を準備
     loadCurrentTrack(roomId);
   });
 
@@ -63,7 +55,6 @@ io.on('connection', (socket) => {
     const room = rooms[roomId];
     if (!room || room.playlist.length === 0) return;
 
-    // フィッシャー–イェーツのシャッフル
     for (let i = room.playlist.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [room.playlist[i], room.playlist[j]] = [room.playlist[j], room.playlist[i]];
@@ -72,7 +63,7 @@ io.on('connection', (socket) => {
     loadCurrentTrack(roomId);
   });
 
-  // 曲の出題（再生）
+  // 出題（再生）
   socket.on('startPlay', (roomId) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -95,7 +86,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 正誤判定（ホストのみ）
+  // 正誤判定（正解:+1 / 不正解:-1）
   socket.on('judge', ({ roomId, isCorrect }) => {
     const room = rooms[roomId];
     if (!room || !room.currentBuzzer) return;
@@ -103,16 +94,15 @@ io.on('connection', (socket) => {
     const targetUser = room.users[room.currentBuzzer];
     if (targetUser) {
       if (isCorrect) {
-        targetUser.score += 10; // 正解：+10pt
+        targetUser.score += 1;
       } else {
-        targetUser.score -= 5;  // 不正解：-5pt
+        targetUser.score -= 1;
       }
     }
 
     io.to(roomId).emit('judged', {
       isCorrect,
-      winnerName: targetUser ? targetUser.name : '',
-      currentTrackName: room.playlist[room.currentIndex]?.name || ''
+      winnerName: targetUser ? targetUser.name : ''
     });
 
     updateRoomState(roomId);
@@ -139,7 +129,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 状態の一括更新通知
   function updateRoomState(roomId) {
     const room = rooms[roomId];
     if (!room) return;
@@ -150,7 +139,6 @@ io.on('connection', (socket) => {
     });
   }
 
-  // カレント曲の読み込み通知
   function loadCurrentTrack(roomId) {
     const room = rooms[roomId];
     if (!room || !room.playlist[room.currentIndex]) return;
@@ -162,8 +150,7 @@ io.on('connection', (socket) => {
     io.to(roomId).emit('trackLoaded', {
       trackIndex: room.currentIndex + 1,
       totalTracks: room.playlist.length,
-      audioData: track.data,
-      trackName: track.name
+      audioData: track.data
     });
   }
 });
