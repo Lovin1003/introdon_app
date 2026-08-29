@@ -40,8 +40,8 @@
     <!-- 司会者エリア -->
     <div id="hostControls" style="display: none;">
       <h3>【司会者メニュー】</h3>
-      <p>MP3フォルダを選択：</p>
-      <input type="file" id="folderInput" webkitdirectory directory multiple accept="audio/*"><br>
+      <p>音楽フォルダを選択 (MP3/M4A/WAV等)：</p>
+      <input type="file" id="folderInput" webkitdirectory directory multiple accept="audio/*,.m4a"><br>
       <button class="btn-action" onclick="shufflePlaylist()">🔀 シャッフル</button>
       <button class="btn-action" onclick="startPlay()">▶ 出題（再生）</button>
       <button class="btn-action" onclick="nextTrack()">⏭ 次の曲へ</button>
@@ -54,7 +54,7 @@
       </div>
     </div>
 
-    <!-- ステータス表示（曲名は非表示） -->
+    <!-- ステータス表示 -->
     <div id="trackInfo">進捗: 未読み込み</div>
     <div id="status">部屋に入室しました</div>
 
@@ -98,7 +98,7 @@
       return;
     }
 
-    // スマホの音声再生制限（自動再生制限）を解除するための処理
+    // スマホの自動再生制限解除
     audioPlayer.play().catch(() => {});
     audioPlayer.pause();
 
@@ -112,11 +112,15 @@
     }
   }
 
-  // フォルダ読み込み
+  // フォルダ読み込み (MP3, M4A, AAC, WAVに対応)
   document.getElementById('folderInput').addEventListener('change', async (e) => {
-    const files = Array.from(e.target.files).filter(f => f.type.startsWith('audio/') || f.name.endsWith('.mp3'));
+    const files = Array.from(e.target.files).filter(f => {
+      const name = f.name.toLowerCase();
+      return f.type.startsWith('audio/') || name.endsWith('.mp3') || name.endsWith('.m4a') || name.endsWith('.aac') || name.endsWith('.wav');
+    });
+
     if (files.length === 0) {
-      alert("MP3ファイルが見つかりませんでした");
+      alert("対応する音声ファイル(MP3, M4A等)が見つかりませんでした");
       return;
     }
 
@@ -152,7 +156,7 @@
   // 全端末：曲のセット完了
   socket.on('trackLoaded', ({ trackIndex, totalTracks, audioData }) => {
     audioPlayer.src = audioData;
-    audioPlayer.load(); // スマホ向けに明示的にロード
+    audioPlayer.load();
     trackInfoDiv.textContent = `第 ${trackIndex} 問 / 全 ${totalTracks} 曲`;
     statusDiv.textContent = "出題準備完了！";
     statusDiv.style.color = "#333";
