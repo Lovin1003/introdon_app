@@ -16,6 +16,7 @@
     .btn-wrong { background-color: #dc3545; color: white; border: none; font-size: 1.2rem; padding: 10px 20px; }
     #status { font-size: 1.3rem; font-weight: bold; margin: 15px 0; color: #333; }
     #hostControls { border: 2px dashed #007bff; padding: 15px; border-radius: 8px; background: #eef6ff; }
+    #hostSongTitle { font-weight: bold; color: #d9534f; margin: 10px 0; font-size: 1.1rem; }
     
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
     th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
@@ -40,11 +41,14 @@
     <!-- 司会者エリア -->
     <div id="hostControls" style="display: none;">
       <h3>【司会者メニュー】</h3>
-      <p>音楽フォルダを選択 (MP3/M4A/WAV等)：</p>
+      <p>音楽フォルダを選択 (100曲以上OK)：</p>
       <input type="file" id="folderInput" webkitdirectory directory multiple accept="audio/*,.m4a"><br>
       <button class="btn-action" onclick="shufflePlaylist()">🔀 シャッフル</button>
       <button class="btn-action" onclick="startPlay()">▶ 出題（再生）</button>
       <button class="btn-action" onclick="nextTrack()">⏭ 次の曲へ</button>
+
+      <!-- 司会者だけに表示される正解の曲名 -->
+      <div id="hostSongTitle">正解曲名: (曲未読み込み)</div>
 
       <!-- 正誤判定ボタン -->
       <div id="judgeArea" style="margin-top: 15px; display: none;">
@@ -83,6 +87,10 @@
   let currentRoom = "";
   let isHostUser = false;
 
+  // ホスト側で保持する曲リスト
+  let hostPlaylist = [];
+  let currentTrackIndex = 0;
+
   const audioPlayer = document.getElementById('audioPlayer');
   const buzzBtn = document.getElementById('buzzBtn');
   const statusDiv = document.getElementById('status');
@@ -98,7 +106,6 @@
       return;
     }
 
-    // スマホの自動再生制限解除
     audioPlayer.play().catch(() => {});
     audioPlayer.pause();
 
@@ -112,28 +119,40 @@
     }
   }
 
-  // フォルダ読み込み (MP3, M4A, AAC, WAVに対応)
-  document.getElementById('folderInput').addEventListener('change', async (e) => {
+  // フォルダ読み込み
+  document.getElementById('folderInput').addEventListener('change', (e) => {
     const files = Array.from(e.target.files).filter(f => {
       const name = f.name.toLowerCase();
       return f.type.startsWith('audio/') || name.endsWith('.mp3') || name.endsWith('.m4a') || name.endsWith('.aac') || name.endsWith('.wav');
     });
 
     if (files.length === 0) {
-      alert("対応する音声ファイル(MP3, M4A等)が見つかりませんでした");
+      alert("対応する音声ファイルが見つかりませんでした");
       return;
     }
 
-    statusDiv.textContent = "フォルダを読み込み中...";
-    const fileDataList = [];
+    hostPlaylist = files;
+    currentTrackIndex = 0;
 
-    for (const file of files) {
-      const data = await readFileAsDataURL(file);
-      fileDataList.push({ data });
-    }
-
-    socket.emit('loadPlaylist', { roomId: currentRoom, files: fileDataList });
+    socket.emit('setTotalTracks', { roomId: currentRoom, totalTracks: hostPlaylist.length });
+    loadAndSendTrack(currentTrackIndex);
   });
+
+  // 1曲ずつロードして配信
+  async function loadAndSendTrack(index) {
+    if (!isHostUser || !hostPlaylist[index]) return;
+
+    statusDiv.textContent = "曲を準備中...";
+    const file = hostPlaylist[index];
+    const data = await readFileAsDataURL(file);
+
+    socket.emit('sendTrackData', {
+      roomId: currentRoom,
+      trackIndex: index,
+      audioData: data,
+      title: file.name
+    });
+  }
 
   function readFileAsDataURL(file) {
     return new Promise((resolve) => {
@@ -143,9 +162,27 @@
     });
   }
 
-  function shufflePlaylist() { socket.emit('shufflePlaylist', currentRoom); }
+  function shufflePlaylist() {
+    if (!isHostUser || hostPlaylist.length === 0) return;
+    for (let i = hostPlaylist.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [hostPlaylist[i], hostPlaylist[j]] = [hostPlaylist[j], hostPlaylist[i]];
+    }
+    currentTrackIndex = 0;
+    loadAndSendTrack(currentTrackIndex);
+  }
+
+  function nextTrack() {
+    if (!isHostUser) return;
+    if (currentTrackIndex < hostPlaylist.length - 1) {
+      currentTrackIndex++;
+      loadAndSendTrack(currentTrackIndex);
+    } else {
+      alert("全曲終了しました！");
+    }
+  }
+
   function startPlay() { socket.emit('startPlay', currentRoom); }
-  function nextTrack() { socket.emit('nextTrack', currentRoom); }
   function buzz() { socket.emit('buzz', currentRoom); }
 
   function judge(isCorrect) {
@@ -164,13 +201,19 @@
     document.getElementById('judgeArea').style.display = 'none';
   });
 
+  // 司会者のみ：正解曲名を表示
+  socket.on('hostTrackTitle', ({ title }) => {
+    if (isHostUser) {
+      document.getElementById('hostSongTitle').textContent = `正解曲名: ${title}`;
+    }
+  });
+
   // 全端末：再生開始
   socket.on('play', () => {
     audioPlayer.currentTime = 0;
     const playPromise = audioPlayer.play();
     if (playPromise !== undefined) {
       playPromise.catch(error => {
-        console.log("再生エラー:", error);
         statusDiv.textContent = "※画面を一度タップしてください";
       });
     }
@@ -179,7 +222,7 @@
     buzzBtn.disabled = false;
   });
 
-  // 全端末：誰かが押した
+  // 早押し・判定処理
   socket.on('buzzed', ({ winnerName }) => {
     audioPlayer.pause();
     buzzBtn.disabled = true;
@@ -191,7 +234,6 @@
     }
   });
 
-  // 全端末：判定結果
   socket.on('judged', ({ isCorrect, winnerName }) => {
     if (isCorrect) {
       statusDiv.textContent = `⭕ ${winnerName} さん 正解！ (+1pt)`;
@@ -202,12 +244,6 @@
     }
   });
 
-  // システムメッセージ
-  socket.on('systemMessage', (msg) => {
-    alert(msg);
-  });
-
-  // メンバー＆スコア表更新
   socket.on('roomStateUpdate', ({ users }) => {
     const tbody = document.getElementById('userListTable');
     tbody.innerHTML = "";
@@ -223,7 +259,6 @@
     });
   });
 
-  // PCでのスペースキー動作
   document.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !buzzBtn.disabled) {
       e.preventDefault();
