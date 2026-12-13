@@ -9,12 +9,61 @@
     .container { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 15px; }
     .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; }
     input, button { font-size: 1rem; padding: 10px; margin: 5px; border-radius: 5px; border: 1px solid #ccc; }
-    .btn-buzz { background-color: #dc3545; color: white; font-size: 2.5rem; width: 100%; height: 120px; border: none; border-radius: 15px; cursor: pointer; }
-    .btn-buzz:disabled { background-color: #ccc; cursor: not-allowed; }
+    
     .btn-action { background-color: #007bff; color: white; border: none; cursor: pointer; }
-    .btn-correct { background-color: #28a745; color: white; border: none; font-size: 1.2rem; padding: 10px 20px; }
-    .btn-wrong { background-color: #dc3545; color: white; border: none; font-size: 1.2rem; padding: 10px 20px; }
-    #status { font-size: 1.3rem; font-weight: bold; margin: 15px 0; color: #333; }
+    .btn-action:disabled { background-color: #9ec5fe; cursor: not-allowed; }
+    .btn-correct { background-color: #28a745; color: white; border: none; font-size: 1.1rem; padding: 10px 18px; cursor: pointer; }
+    .btn-wrong { background-color: #dc3545; color: white; border: none; font-size: 1.1rem; padding: 10px 18px; cursor: pointer; }
+    .btn-through { background-color: #6c757d; color: white; border: none; font-size: 1.1rem; padding: 10px 18px; cursor: pointer; }
+
+    .buzz-wrapper { margin: 15px auto; display: flex; justify-content: center; }
+    .buzz-svg-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.06s ease;
+    }
+    .buzz-svg-btn:active:not(:disabled) {
+      transform: translateY(6px);
+    }
+    .buzz-svg-btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    #status { font-size: 1.35rem; font-weight: bold; margin: 10px 0; color: #333; }
+    #loadedCount { font-size: 0.95rem; color: #0056b3; font-weight: bold; margin-top: 6px; }
+    #nearMissArea {
+      margin: 8px auto;
+      padding: 8px 15px;
+      background-color: #fff3cd;
+      border: 2px solid #ffc107;
+      border-radius: 8px;
+      color: #856404;
+      font-weight: bold;
+      font-size: 1.05rem;
+      display: none;
+    }
+    #judgeResultBanner {
+      margin: 12px auto;
+      padding: 15px;
+      border-radius: 12px;
+      font-size: 1.8rem;
+      font-weight: bold;
+      display: none;
+      animation: popIn 0.25s ease-out;
+    }
+    .banner-correct { background-color: #d4edda; color: #155724; border: 3px solid #28a745; }
+    .banner-wrong { background-color: #f8d7da; color: #721c24; border: 3px solid #dc3545; }
+
+    @keyframes popIn {
+      0% { transform: scale(0.8); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
     #hostControls { border: 2px dashed #007bff; padding: 15px; border-radius: 8px; background: #eef6ff; }
     #hostSongTitle { font-weight: bold; color: #d9534f; margin: 10px 0; font-size: 1.1rem; }
     
@@ -41,20 +90,22 @@
     <!-- 司会者エリア -->
     <div id="hostControls" style="display: none;">
       <h3>【司会者メニュー】</h3>
-      <p>音楽フォルダを選択 (100曲以上OK)：</p>
-      <input type="file" id="folderInput" webkitdirectory directory multiple accept="audio/*,.m4a"><br>
+      <p>フォルダを選択すると中のMP3 / M4Aを自動で読み込みます：</p>
+      <input type="file" id="folderInput" webkitdirectory directory multiple accept=".mp3,.m4a,.aac,.wav,audio/*"><br>
+      <div id="loadedCount">読み込み状況: フォルダ未選択</div>
       <button class="btn-action" onclick="shufflePlaylist()">🔀 シャッフル</button>
       <button class="btn-action" onclick="startPlay()">▶ 出題（再生）</button>
-      <button class="btn-action" onclick="nextTrack()">⏭ 次の曲へ</button>
+      <button id="nextTrackBtn" class="btn-action" onclick="nextTrack()">⏭ 次の曲へ</button>
 
       <!-- 司会者だけに表示される正解の曲名 -->
       <div id="hostSongTitle">正解曲名: (曲未読み込み)</div>
 
-      <!-- 正誤判定ボタン -->
+      <!-- 正誤判定＆スルーボタン -->
       <div id="judgeArea" style="margin-top: 15px; display: none;">
         <h4>判定してください：</h4>
         <button class="btn-correct" onclick="judge(true)">⭕ 正解 (+1pt)</button>
         <button class="btn-wrong" onclick="judge(false)">❌ 不正解 (-1pt)</button>
+        <button class="btn-through" onclick="throughBuzz()">🔄 スルー (解除)</button>
       </div>
     </div>
 
@@ -62,8 +113,27 @@
     <div id="trackInfo">進捗: 未読み込み</div>
     <div id="status">部屋に入室しました</div>
 
-    <!-- 早押しボタン -->
-    <button id="buzzBtn" class="btn-buzz" onclick="buzz()" disabled>押す！</button>
+    <!-- 僅差（1.0秒以内）表示エリア -->
+    <div id="nearMissArea"></div>
+
+    <!-- 正誤判定の大きな結果表示 -->
+    <div id="judgeResultBanner"></div>
+
+    <!-- イラスト早押しボタン -->
+    <div class="buzz-wrapper">
+      <button id="buzzBtn" class="buzz-svg-btn" onclick="buzz()" disabled title="早押しボタン">
+        <svg width="210" height="165" viewBox="0 0 210 165" xmlns="http://www.w3.org/2000/svg">
+          <ellipse cx="105" cy="130" rx="95" ry="28" fill="#2c3e50" />
+          <rect x="10" y="105" width="190" height="25" fill="#2c3e50" />
+          <ellipse cx="105" cy="105" rx="95" ry="28" fill="#34495e" />
+          <path d="M 28 72 L 28 102 A 77 22 0 0 0 182 102 L 182 72 Z" fill="#b02a37" />
+          <ellipse cx="105" cy="72" rx="77" ry="22" fill="#dc3545" />
+          <ellipse cx="85" cy="64" rx="35" ry="8" fill="#ff7582" opacity="0.55" />
+          <text x="105" y="79" font-family="sans-serif" font-size="24" font-weight="bold" fill="#ffffff" text-anchor="middle">PUSH!</text>
+        </svg>
+      </button>
+    </div>
+
     <audio id="audioPlayer" playsinline></audio>
 
     <!-- 参加者＆スコア一覧 -->
@@ -87,14 +157,31 @@
   let currentRoom = "";
   let isHostUser = false;
 
-  // ホスト側で保持する曲リスト
   let hostPlaylist = [];
   let currentTrackIndex = 0;
 
+  let playStartTime = null;
+  let canPressBuzz = false;
+
   const audioPlayer = document.getElementById('audioPlayer');
   const buzzBtn = document.getElementById('buzzBtn');
+  const nextTrackBtn = document.getElementById('nextTrackBtn');
   const statusDiv = document.getElementById('status');
   const trackInfoDiv = document.getElementById('trackInfo');
+  const loadedCountDiv = document.getElementById('loadedCount');
+  const nearMissArea = document.getElementById('nearMissArea');
+  const judgeResultBanner = document.getElementById('judgeResultBanner');
+
+  function isSupportedAudioFile(file) {
+    const name = (file.name || '').toLowerCase();
+    return (
+      name.endsWith('.mp3') ||
+      name.endsWith('.m4a') ||
+      name.endsWith('.aac') ||
+      name.endsWith('.wav') ||
+      (file.type && file.type.startsWith('audio/'))
+    );
+  }
 
   function joinRoom() {
     currentRoom = document.getElementById('roomId').value.trim();
@@ -119,26 +206,33 @@
     }
   }
 
-  // フォルダ読み込み
+  // フォルダ選択時に中のMP3などを自動抽出
   document.getElementById('folderInput').addEventListener('change', (e) => {
-    const files = Array.from(e.target.files).filter(f => {
-      const name = f.name.toLowerCase();
-      return f.type.startsWith('audio/') || name.endsWith('.mp3') || name.endsWith('.m4a') || name.endsWith('.aac') || name.endsWith('.wav');
-    });
+    const allFiles = Array.from(e.target.files || []);
+    const audioFiles = allFiles.filter(isSupportedAudioFile);
 
-    if (files.length === 0) {
-      alert("対応する音声ファイルが見つかりませんでした");
+    if (audioFiles.length === 0) {
+      loadedCountDiv.textContent = "読み込み状況: MP3ファイルが見つかりませんでした";
+      alert("選択したフォルダ内にMP3などの音声ファイルが見つかりませんでした");
       return;
     }
 
-    hostPlaylist = files;
+    audioFiles.sort((a, b) => {
+      const pathA = a.webkitRelativePath || a.name;
+      const pathB = b.webkitRelativePath || b.name;
+      return pathA.localeCompare(pathB, 'ja');
+    });
+
+    hostPlaylist = audioFiles;
     currentTrackIndex = 0;
+
+    const folderName = (audioFiles[0].webkitRelativePath || '').split('/')[0] || '選択フォルダ';
+    loadedCountDiv.textContent = `読み込み状況: 「${folderName}」から ${hostPlaylist.length} 曲を読み込みました`;
 
     socket.emit('setTotalTracks', { roomId: currentRoom, totalTracks: hostPlaylist.length });
     loadAndSendTrack(currentTrackIndex);
   });
 
-  // 1曲ずつロードして配信
   async function loadAndSendTrack(index) {
     if (!isHostUser || !hostPlaylist[index]) return;
 
@@ -182,51 +276,89 @@
     }
   }
 
-  function startPlay() { socket.emit('startPlay', currentRoom); }
-  function buzz() { socket.emit('buzz', currentRoom); }
+  function startPlay() {
+    socket.emit('startPlay', currentRoom);
+  }
+
+  function buzz() {
+    if (!canPressBuzz || !playStartTime) return;
+    canPressBuzz = false;
+    buzzBtn.disabled = true;
+
+    const elapsedSec = (performance.now() - playStartTime) / 1000;
+    socket.emit('buzz', { roomId: currentRoom, elapsedTime: elapsedSec });
+  }
 
   function judge(isCorrect) {
     socket.emit('judge', { roomId: currentRoom, isCorrect });
     document.getElementById('judgeArea').style.display = 'none';
   }
 
-  // 全端末：曲のセット完了
+  function throughBuzz() {
+    socket.emit('throughBuzz', currentRoom);
+    document.getElementById('judgeArea').style.display = 'none';
+  }
+
   socket.on('trackLoaded', ({ trackIndex, totalTracks, audioData }) => {
     audioPlayer.src = audioData;
     audioPlayer.load();
     trackInfoDiv.textContent = `第 ${trackIndex} 問 / 全 ${totalTracks} 曲`;
     statusDiv.textContent = "出題準備完了！";
     statusDiv.style.color = "#333";
+
+    canPressBuzz = false;
     buzzBtn.disabled = true;
+    nearMissArea.style.display = 'none';
+    nearMissArea.innerHTML = '';
+    judgeResultBanner.style.display = 'none';
     document.getElementById('judgeArea').style.display = 'none';
+
+    if (isHostUser) {
+      nextTrackBtn.disabled = false;
+    }
   });
 
-  // 司会者のみ：正解曲名を表示
   socket.on('hostTrackTitle', ({ title }) => {
     if (isHostUser) {
       document.getElementById('hostSongTitle').textContent = `正解曲名: ${title}`;
     }
   });
 
-  // 全端末：再生開始
   socket.on('play', () => {
     audioPlayer.currentTime = 0;
+    nearMissArea.style.display = 'none';
+    nearMissArea.innerHTML = '';
+    judgeResultBanner.style.display = 'none';
+
+    if (isHostUser) {
+      nextTrackBtn.disabled = true;
+    }
+
     const playPromise = audioPlayer.play();
     if (playPromise !== undefined) {
-      playPromise.catch(error => {
+      playPromise.then(() => {
+        playStartTime = performance.now();
+        canPressBuzz = true;
+        buzzBtn.disabled = false;
+      }).catch(() => {
         statusDiv.textContent = "※画面を一度タップしてください";
+        playStartTime = performance.now();
+        canPressBuzz = true;
+        buzzBtn.disabled = false;
       });
+    } else {
+      playStartTime = performance.now();
+      canPressBuzz = true;
+      buzzBtn.disabled = false;
     }
+
     statusDiv.textContent = "♪ 再生中...";
     statusDiv.style.color = "#28a745";
-    buzzBtn.disabled = false;
   });
 
-  // 早押し・判定処理
-  socket.on('buzzed', ({ winnerName }) => {
+  socket.on('buzzed', ({ winnerName, elapsedTime }) => {
     audioPlayer.pause();
-    buzzBtn.disabled = true;
-    statusDiv.textContent = `【回答権】 ${winnerName} さん！`;
+    statusDiv.textContent = `【回答権】 ${winnerName} さん！（${elapsedTime}秒）`;
     statusDiv.style.color = "#dc3545";
 
     if (isHostUser) {
@@ -234,14 +366,43 @@
     }
   });
 
+  socket.on('nearMiss', ({ userName, elapsedTime, diff }) => {
+    nearMissArea.style.display = 'block';
+    const line = document.createElement('div');
+    line.textContent = `💦 惜しいー！ ${userName} さん（${elapsedTime}秒 / 差 +${diff}秒）`;
+    nearMissArea.appendChild(line);
+  });
+
   socket.on('judged', ({ isCorrect, winnerName }) => {
-    if (isCorrect) {
-      statusDiv.textContent = `⭕ ${winnerName} さん 正解！ (+1pt)`;
-      statusDiv.style.color = "#28a745";
-    } else {
-      statusDiv.textContent = `❌ ${winnerName} さん 不正解！ (-1pt)`;
-      statusDiv.style.color = "#dc3545";
+    canPressBuzz = false;
+    buzzBtn.disabled = true;
+
+    if (isHostUser) {
+      nextTrackBtn.disabled = false;
     }
+
+    judgeResultBanner.style.display = 'block';
+    if (isCorrect) {
+      statusDiv.textContent = `判定完了：${winnerName} さん 正解！`;
+      statusDiv.style.color = "#28a745";
+      judgeResultBanner.className = "banner-correct";
+      judgeResultBanner.textContent = `⭕ ${winnerName} さん 正解！ (+1pt)`;
+    } else {
+      statusDiv.textContent = `判定完了：${winnerName} さん 不正解！`;
+      statusDiv.style.color = "#dc3545";
+      judgeResultBanner.className = "banner-wrong";
+      judgeResultBanner.textContent = `❌ ${winnerName} さん 不正解！ (-1pt)`;
+    }
+  });
+
+  socket.on('buzzCleared', () => {
+    statusDiv.textContent = "🔄 スルーされました（ボタン解除）";
+    statusDiv.style.color = "#6c757d";
+    nearMissArea.style.display = 'none';
+    nearMissArea.innerHTML = '';
+
+    canPressBuzz = true;
+    buzzBtn.disabled = false;
   });
 
   socket.on('roomStateUpdate', ({ users }) => {
@@ -260,7 +421,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && !buzzBtn.disabled) {
+    if (e.code === 'Space' && !buzzBtn.disabled && canPressBuzz) {
       e.preventDefault();
       buzz();
     }
