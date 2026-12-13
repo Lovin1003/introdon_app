@@ -23,6 +23,7 @@ io.on('connection', (socket) => {
         users: {},
         isBuzzed: false,
         currentBuzzer: null,
+        winnerTime: null,
         totalTracks: 0,
         currentIndex: 0
       };
@@ -37,7 +38,7 @@ io.on('connection', (socket) => {
     updateRoomState(roomId);
   });
 
-  // 司会者がプレイリスト情報を登録（件数のみ保持）
+  // 司会者がプレイリスト情報を登録
   socket.on('setTotalTracks', ({ roomId, totalTracks }) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -46,7 +47,7 @@ io.on('connection', (socket) => {
     updateRoomState(roomId);
   });
 
-  // 司会者から現在の1曲分の音声データを受信して全員に配信
+  // 司会者から1曲分の音声データを受信して配信
   socket.on('sendTrackData', ({ roomId, trackIndex, audioData, title }) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -54,15 +55,14 @@ io.on('connection', (socket) => {
     room.currentIndex = trackIndex;
     room.isBuzzed = false;
     room.currentBuzzer = null;
+    room.winnerTime = null;
 
-    // 全員へ出題通知（曲名は送信しない）
     io.to(roomId).emit('trackLoaded', {
       trackIndex: room.currentIndex + 1,
       totalTracks: room.totalTracks,
       audioData: audioData
     });
 
-    // 司会者だけに曲名を通知
     socket.emit('hostTrackTitle', { title });
   });
 
@@ -72,24 +72,42 @@ io.on('connection', (socket) => {
     if (!room) return;
     room.isBuzzed = false;
     room.currentBuzzer = null;
+    room.winnerTime = null;
     io.to(roomId).emit('play');
   });
 
-  // 早押し
-  socket.on('buzz', (roomId) => {
+  // 早押し（再生開始からの経過秒数 elapsedTime を受け取る）
+  socket.on('buzz', ({ roomId, elapsedTime }) => {
     const room = rooms[roomId];
-    if (room && !room.isBuzzed) {
+    if (!room) return;
+
+    const timeSec = Number(elapsedTime);
+
+    if (!room.isBuzzed) {
+      // 1番目に押した人
       room.isBuzzed = true;
       room.currentBuzzer = socket.id;
-      
+      room.winnerTime = timeSec;
+
       io.to(roomId).emit('buzzed', {
         winnerId: socket.id,
-        winnerName: socket.userName
+        winnerName: socket.userName,
+        elapsedTime: timeSec.toFixed(2)
       });
+    } else if (socket.id !== room.currentBuzzer && room.winnerTime !== null) {
+      // すでに誰かが押した後、1.0秒以内の僅差で押された場合
+      const diff = timeSec - room.winnerTime;
+      if (diff >= 0 && diff <= 1.0) {
+        io.to(roomId).emit('nearMiss', {
+          userName: socket.userName,
+          elapsedTime: timeSec.toFixed(2),
+          diff: diff.toFixed(2)
+        });
+      }
     }
   });
 
-  // 正誤判定
+  // 正誤判定（正解:+1 / 不正解:-1）
   socket.on('judge', ({ roomId, isCorrect }) => {
     const room = rooms[roomId];
     if (!room || !room.currentBuzzer) return;
@@ -103,12 +121,28 @@ io.on('connection', (socket) => {
       }
     }
 
+    room.isBuzzed = false;
+    room.currentBuzzer = null;
+    room.winnerTime = null;
+
     io.to(roomId).emit('judged', {
       isCorrect,
       winnerName: targetUser ? targetUser.name : ''
     });
 
     updateRoomState(roomId);
+  });
+
+  // スルー（ポイント増減なしで早押し状態を解除）
+  socket.on('throughBuzz', (roomId) => {
+    const room = rooms[roomId];
+    if (!room) return;
+
+    room.isBuzzed = false;
+    room.currentBuzzer = null;
+    room.winnerTime = null;
+
+    io.to(roomId).emit('buzzCleared');
   });
 
   // 切断処理
