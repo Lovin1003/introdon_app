@@ -9,7 +9,22 @@
     .container { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; gap: 15px; }
     .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; }
     input, button { font-size: 1rem; padding: 10px; margin: 5px; border-radius: 5px; border: 1px solid #ccc; }
-    
+
+    .file-select-box {
+      background: #ffffff;
+      border: 1px solid #cfe2ff;
+      border-radius: 8px;
+      padding: 10px;
+      margin: 8px 0;
+    }
+    .file-select-label {
+      display: block;
+      font-size: 0.92rem;
+      font-weight: bold;
+      color: #333;
+      margin-bottom: 4px;
+    }
+
     .btn-action { background-color: #007bff; color: white; border: none; cursor: pointer; }
     .btn-action:disabled { background-color: #9ec5fe; cursor: not-allowed; }
     .btn-correct { background-color: #28a745; color: white; border: none; font-size: 1.1rem; padding: 10px 18px; cursor: pointer; }
@@ -35,7 +50,7 @@
     }
 
     #status { font-size: 1.35rem; font-weight: bold; margin: 10px 0; color: #333; }
-    #loadedCount { font-size: 0.95rem; color: #0056b3; font-weight: bold; margin-top: 6px; }
+    #loadedCount { font-size: 0.95rem; color: #0056b3; font-weight: bold; margin-top: 8px; }
     #nearMissArea {
       margin: 8px auto;
       padding: 8px 15px;
@@ -66,7 +81,7 @@
 
     #hostControls { border: 2px dashed #007bff; padding: 15px; border-radius: 8px; background: #eef6ff; }
     #hostSongTitle { font-weight: bold; color: #d9534f; margin: 10px 0; font-size: 1.1rem; }
-    
+
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
     th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
     th { background-color: #007bff; color: white; }
@@ -86,13 +101,22 @@
 
   <!-- メインゲーム画面 -->
   <div id="gamePanel" class="card" style="display: none;">
-    
+
     <!-- 司会者エリア -->
     <div id="hostControls" style="display: none;">
       <h3>【司会者メニュー】</h3>
-      <p>フォルダを選択すると中のMP3 / M4Aを自動で読み込みます：</p>
-      <input type="file" id="folderInput" webkitdirectory directory multiple accept=".mp3,.m4a,.aac,.wav,audio/*"><br>
-      <div id="loadedCount">読み込み状況: フォルダ未選択</div>
+
+      <div class="file-select-box">
+        <span class="file-select-label">📱 スマホ・PC共通：複数の曲ファイルを選択（MP3 / M4A / AAC / WAV）</span>
+        <input type="file" id="multiFileInput" multiple accept=".mp3,.m4a,.aac,.wav,audio/*">
+      </div>
+
+      <div class="file-select-box">
+        <span class="file-select-label">💻 PC向け：フォルダごと選択（サブフォルダ内も読み込み）</span>
+        <input type="file" id="folderInput" webkitdirectory directory multiple accept=".mp3,.m4a,.aac,.wav,audio/*">
+      </div>
+
+      <div id="loadedCount">読み込み状況: 未選択</div>
       <button class="btn-action" onclick="shufflePlaylist()">🔀 シャッフル</button>
       <button class="btn-action" onclick="startPlay()">▶ 出題（再生）</button>
       <button id="nextTrackBtn" class="btn-action" onclick="nextTrack()">⏭ 次の曲へ</button>
@@ -206,14 +230,14 @@
     }
   }
 
-  // フォルダ選択時に中のMP3などを自動抽出
-  document.getElementById('folderInput').addEventListener('change', (e) => {
-    const allFiles = Array.from(e.target.files || []);
+  // 複数ファイル選択・フォルダ選択の共通ハンドラ
+  function handleAudioFilesSelection(fileList, sourceType) {
+    const allFiles = Array.from(fileList || []);
     const audioFiles = allFiles.filter(isSupportedAudioFile);
 
     if (audioFiles.length === 0) {
-      loadedCountDiv.textContent = "読み込み状況: MP3ファイルが見つかりませんでした";
-      alert("選択したフォルダ内にMP3などの音声ファイルが見つかりませんでした");
+      loadedCountDiv.textContent = "読み込み状況: 対応する音声ファイルが見つかりませんでした";
+      alert("MP3 / M4A / AAC / WAV などの音声ファイルが見つかりませんでした");
       return;
     }
 
@@ -226,11 +250,23 @@
     hostPlaylist = audioFiles;
     currentTrackIndex = 0;
 
-    const folderName = (audioFiles[0].webkitRelativePath || '').split('/')[0] || '選択フォルダ';
-    loadedCountDiv.textContent = `読み込み状況: 「${folderName}」から ${hostPlaylist.length} 曲を読み込みました`;
+    if (sourceType === 'folder') {
+      const folderName = (audioFiles[0].webkitRelativePath || '').split('/')[0] || '選択フォルダ';
+      loadedCountDiv.textContent = `読み込み状況: 「${folderName}」から ${hostPlaylist.length} 曲を読み込みました`;
+    } else {
+      loadedCountDiv.textContent = `読み込み状況: 選択したファイルから ${hostPlaylist.length} 曲を読み込みました`;
+    }
 
     socket.emit('setTotalTracks', { roomId: currentRoom, totalTracks: hostPlaylist.length });
     loadAndSendTrack(currentTrackIndex);
+  }
+
+  document.getElementById('multiFileInput').addEventListener('change', (e) => {
+    handleAudioFilesSelection(e.target.files, 'files');
+  });
+
+  document.getElementById('folderInput').addEventListener('change', (e) => {
+    handleAudioFilesSelection(e.target.files, 'folder');
   });
 
   async function loadAndSendTrack(index) {
