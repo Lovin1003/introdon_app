@@ -27,6 +27,39 @@
       text-align: center;
     }
 
+    /* 画面全体に大きく表示するカウントダウンオーバーレイ */
+    #fullscreenCountdown {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.88);
+      color: #ffffff;
+      z-index: 9999;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      user-select: none;
+    }
+    .fs-countdown-caption {
+      font-size: clamp(1.2rem, 3.5vw, 2.2rem);
+      font-weight: bold;
+      color: #cbd5e1;
+      letter-spacing: 0.08em;
+    }
+    .fs-countdown-num {
+      font-size: clamp(6rem, 26vw, 15rem);
+      font-weight: 900;
+      line-height: 1;
+      color: #facc15;
+      text-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      animation: countPop 0.25s ease-out;
+    }
+    @keyframes countPop {
+      0% { transform: scale(0.75); opacity: 0.5; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
     /* 最初の2画面タブ（「部屋を作る」「部屋に入る」） */
     .mode-tabs {
       display: flex;
@@ -170,9 +203,9 @@
       font-size: 1.05rem;
     }
 
-    /* ボタン上部の表示エリア（Now Playing / 5秒カウント / 答え / 自己判定） */
+    /* ボタン上部の表示エリア（Now Playing / 答え） */
     .above-button-stage {
-      min-height: 54px;
+      min-height: 52px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -190,24 +223,17 @@
       border-radius: 999px;
       letter-spacing: 0.04em;
     }
-    .countdown-5s-box {
-      font-size: 1.6rem;
-      font-weight: 800;
-      color: #dc2626;
-      background: #fef2f2;
-      border: 2px solid #fca5a5;
-      padding: 6px 18px;
-      border-radius: 10px;
-    }
     .answer-reveal-box {
-      font-size: 1.35rem;
+      font-size: 1.4rem;
       font-weight: 800;
       color: #0f172a;
       background: #fef9c3;
       border: 2px solid #facc15;
-      padding: 10px 18px;
+      padding: 10px 20px;
       border-radius: 10px;
     }
+
+    /* 自己判定エリア（回答者本人のみ表示） */
     #selfJudgeArea {
       margin-top: 8px;
       padding: 12px;
@@ -217,7 +243,7 @@
       display: none;
     }
 
-    /* 早押しイラストボタン（中身テキストを「準備OK」「Answer」等に切替） */
+    /* 早押しイラストボタン */
     .buzz-wrapper {
       margin: 10px auto 14px;
       display: flex;
@@ -274,10 +300,10 @@
       border: 2px solid #ef4444;
     }
 
-    /* 参加者カード（動画参考の枠強調・スコア表示） */
+    /* 参加者カード（動画参考の枠強調・正解/誤答演出） */
     .players-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
       gap: 10px;
       margin-top: 10px;
     }
@@ -287,6 +313,7 @@
       padding: 10px;
       background: #f8fafc;
       text-align: left;
+      transition: border-color 0.2s, background-color 0.2s;
     }
     .player-card.buzzed-active {
       border-color: #0284c7;
@@ -310,15 +337,49 @@
     .player-scores {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       font-weight: bold;
       font-size: 0.95rem;
+      gap: 4px;
+    }
+    .score-box {
+      padding: 2px 6px;
+      border-radius: 6px;
     }
     .correct-num { color: #15803d; }
     .wrong-num { color: #b91c1c; }
     .pt-num { color: #1d4ed8; }
+
+    /* 動画参考：正解時の緑フラッシュ＆誤答時の赤シェイク */
+    .flash-correct {
+      background-color: #16a34a !important;
+      color: #ffffff !important;
+      animation: correctPop 0.65s ease-out;
+    }
+    .flash-wrong {
+      background-color: #dc2626 !important;
+      color: #ffffff !important;
+      animation: wrongShake 0.45s ease-in-out;
+    }
+    @keyframes correctPop {
+      0% { transform: scale(0.9); }
+      45% { transform: scale(1.22); }
+      100% { transform: scale(1); }
+    }
+    @keyframes wrongShake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-6px); }
+      75% { transform: translateX(6px); }
+    }
   </style>
 </head>
 <body>
+
+<!-- 画面全体に大きく表示するカウントダウン（2秒スタート・5秒回答カウント兼用） -->
+<div id="fullscreenCountdown">
+  <div id="fsCountdownCaption" class="fs-countdown-caption"></div>
+  <div id="fsCountdownNumber" class="fs-countdown-num"></div>
+</div>
 
 <div class="container">
   <!-- 最初の画面：2つの画面（「部屋を作る」「部屋に入る」） -->
@@ -355,7 +416,7 @@
       <span id="trackInfo">進捗: 未読み込み</span>
     </div>
 
-    <!-- 出題者パネル（出題者なしモードに切り替えると非表示） -->
+    <!-- 出題者パネル -->
     <div id="hostControls">
       <h3>【出題者メニュー】</h3>
 
@@ -378,7 +439,6 @@
         <button id="joinAsPlayerBtn" class="btn-join-player" onclick="joinAsPlayer()" disabled>🙋 回答者として参加</button>
       </div>
 
-      <!-- 出題を押すまで曲名は見せない -->
       <div id="hostSongTitle">曲名: 出題するまで非表示</div>
     </div>
 
@@ -386,14 +446,13 @@
     <div id="nearMissArea"></div>
     <div id="judgeResultBanner"></div>
 
-    <!-- 早押しボタンの上部表示エリア -->
+    <!-- 早押しボタンの上部表示エリア（Now Playing / 答え） -->
     <div class="above-button-stage">
       <div id="nowPlayingLabel" class="now-playing-badge" style="display: none;">Now Playing</div>
-      <div id="countdownFiveSecLabel" class="countdown-5s-box" style="display: none;"></div>
       <div id="answerRevealLabel" class="answer-reveal-box" style="display: none;"></div>
     </div>
 
-    <!-- 早押しボタン（中身文字：準備OK / Answer） -->
+    <!-- 早押しボタン -->
     <div class="buzz-wrapper">
       <button id="buzzBtn" class="buzz-svg-btn" onclick="onBuzzButtonClick()" disabled title="早押しボタン">
         <svg width="220" height="170" viewBox="0 0 220 170" xmlns="http://www.w3.org/2000/svg">
@@ -408,7 +467,7 @@
       </button>
     </div>
 
-    <!-- 自己判定エリア（0から0.7秒後に答え表示とあわせて表示） -->
+    <!-- 自己判定エリア（回答者本人のみ表示） -->
     <div id="selfJudgeArea">
       <div style="font-weight:bold; margin-bottom:6px;">自己判定してください：</div>
       <button class="btn-correct" onclick="judge(true)">⭕ 正解 (+1pt)</button>
@@ -436,17 +495,20 @@
 
   let hostPlaylist = [];
   let currentTrackIndex = 0;
-  let currentTrackTitle = "";
-  let trackIssued = false; // 「出題」を押したかどうか
+  let trackIssued = false;
 
-  // 再生・タイマー管理
+  // 再生・タイマー・判定状態
   let playStartTime = null;
   let isPlayingNow = false;
+  let isCurrentBuzzerMe = false;
+  let canSelfJudge = false;
+  let rawTrackTitle = "";
+
   let countdown2sTimer = null;
   let countdown5sTimer = null;
   let afterZero700msTimer = null;
-  let pendingAnswerTitle = "";
-  let canSelfJudge = false;
+  let lastEffectTargetId = null;
+  let lastEffectType = null; // 'correct' | 'wrong' | null
 
   const audioPlayer = document.getElementById('audioPlayer');
   const buzzBtn = document.getElementById('buzzBtn');
@@ -455,12 +517,15 @@
   const nextTrackBtn = document.getElementById('nextTrackBtn');
   const joinAsPlayerBtn = document.getElementById('joinAsPlayerBtn');
 
+  const fsCountdownOverlay = document.getElementById('fullscreenCountdown');
+  const fsCountdownCaption = document.getElementById('fsCountdownCaption');
+  const fsCountdownNumber = document.getElementById('fsCountdownNumber');
+
   const statusDiv = document.getElementById('status');
   const trackInfoDiv = document.getElementById('trackInfo');
   const loadedCountDiv = document.getElementById('loadedCount');
   const hostSongTitleDiv = document.getElementById('hostSongTitle');
   const nowPlayingLabel = document.getElementById('nowPlayingLabel');
-  const countdownFiveSecLabel = document.getElementById('countdownFiveSecLabel');
   const answerRevealLabel = document.getElementById('answerRevealLabel');
   const selfJudgeArea = document.getElementById('selfJudgeArea');
   const nearMissArea = document.getElementById('nearMissArea');
@@ -470,6 +535,24 @@
   socket.on('connect', () => {
     myId = socket.id;
   });
+
+  function formatSongAnswer(fileName) {
+    if (!fileName) return '（曲名未設定）';
+    return fileName.replace(/\.mp3$/i, '');
+  }
+
+  function showFullscreenCountdown(caption, numText) {
+    fsCountdownCaption.textContent = caption;
+    fsCountdownNumber.textContent = String(numText);
+    fsCountdownNumber.style.animation = 'none';
+    void fsCountdownNumber.offsetWidth;
+    fsCountdownNumber.style.animation = 'countPop 0.25s ease-out';
+    fsCountdownOverlay.style.display = 'flex';
+  }
+
+  function hideFullscreenCountdown() {
+    fsCountdownOverlay.style.display = 'none';
+  }
 
   function switchEntryScreen(mode) {
     const isCreate = mode === 'create';
@@ -517,8 +600,6 @@
 
     updateRoleBadge();
     document.getElementById('hostControls').style.display = isHostUser && !isNoHostMode ? 'block' : 'none';
-
-    // 入室直後は曲が流れていないのでボタンは押せない
     setBuzzButtonState({ enabled: false, label: '準備OK' });
   });
 
@@ -554,6 +635,7 @@
       clearTimeout(afterZero700msTimer);
       afterZero700msTimer = null;
     }
+    hideFullscreenCountdown();
   }
 
   function isSupportedAudioFile(file) {
@@ -584,7 +666,6 @@
       return;
     }
 
-    // 曲リスト設定時に自動でシャッフル
     shuffleArrayInPlace(audioFiles);
     hostPlaylist = audioFiles;
     currentTrackIndex = 0;
@@ -631,7 +712,6 @@
     clearAllTimers();
     isPlayingNow = false;
     nowPlayingLabel.style.display = 'none';
-    countdownFiveSecLabel.style.display = 'none';
     answerRevealLabel.style.display = 'none';
     selfJudgeArea.style.display = 'none';
 
@@ -654,12 +734,10 @@
     });
   }
 
-  // 「出題」ボタンを押す（ここで初めて曲名を表示し、準備OK待ちへ）
   function issueCurrentTrack() {
     if (!isHostUser || hostPlaylist.length === 0) return;
     trackIssued = true;
-    currentTrackTitle = hostPlaylist[currentTrackIndex].name;
-    hostSongTitleDiv.textContent = `出題中の曲名: ${currentTrackTitle}`;
+    hostSongTitleDiv.textContent = `出題中の曲名: ${formatSongAnswer(hostPlaylist[currentTrackIndex].name)}`;
     statusDiv.textContent = "全員がボタンを押して「準備OK」にしてください";
     setBuzzButtonState({ enabled: true, label: '準備OK' });
   }
@@ -676,7 +754,6 @@
     }
   }
 
-  // 出題者が「回答者として参加」を押して出題者なしモードへ
   function joinAsPlayer() {
     if (!playlistSetDone) return;
     isNoHostMode = true;
@@ -705,23 +782,20 @@
     audioPlayer.src = audioData;
     audioPlayer.load();
 
-    pendingAnswerTitle = title || "";
+    rawTrackTitle = title || "";
     isPlayingNow = false;
+    isCurrentBuzzerMe = false;
     canSelfJudge = false;
 
     trackInfoDiv.textContent = `第 ${trackIndex} 問 / 全 ${totalTracks} 曲`;
     nowPlayingLabel.style.display = 'none';
-    countdownFiveSecLabel.style.display = 'none';
     answerRevealLabel.style.display = 'none';
     selfJudgeArea.style.display = 'none';
     nearMissArea.style.display = 'none';
     nearMissArea.innerHTML = '';
     judgeResultBanner.style.display = 'none';
 
-    if (isNoHostMode) {
-      statusDiv.textContent = "ボタンを押して「準備OK」にしてください";
-      setBuzzButtonState({ enabled: true, label: '準備OK' });
-    } else if (trackIssued) {
+    if (isNoHostMode || trackIssued) {
       statusDiv.textContent = "ボタンを押して「準備OK」にしてください";
       setBuzzButtonState({ enabled: true, label: '準備OK' });
     } else {
@@ -732,14 +806,13 @@
     nextTrackBtn.disabled = !isHostUser;
   });
 
-  // 早押しボタンクリック処理
   function onBuzzButtonClick() {
     if (buzzBtn.disabled) return;
 
     // 再生中（ボタン文字が Answer のとき）は早押し
     if (isPlayingNow) {
       isPlayingNow = false;
-      nowPlayingLabel.style.display = 'none'; // 押されたら消す
+      nowPlayingLabel.style.display = 'none';
       setBuzzButtonState({ enabled: false, label: 'Answer' });
 
       const elapsedSec = playStartTime ? (performance.now() - playStartTime) / 1000 : 0;
@@ -751,8 +824,7 @@
       return;
     }
 
-    // それ以外は「準備OK」にする
-    buzzBtnText.textContent = '準備OK';
+    // 準備OKにする
     setBuzzButtonState({ enabled: false, label: '準備OK' });
     socket.emit('buttonAction', {
       roomId: currentRoom,
@@ -760,7 +832,7 @@
     });
   }
 
-  // 全員が準備OKになったあとの2秒カウントダウン
+  // 全員が準備OKになったあとの2秒カウントダウン（画面全体に大きく表示）
   socket.on('startTwoSecCountdown', () => {
     clearAllTimers();
     setBuzzButtonState({ enabled: false, label: '準備OK' });
@@ -770,15 +842,17 @@
     judgeResultBanner.style.display = 'none';
 
     let sec = 2;
-    statusDiv.textContent = `再生まで ${sec} 秒...`;
+    statusDiv.textContent = "スタートカウントダウン中...";
+    showFullscreenCountdown("スタートまで", sec);
 
     countdown2sTimer = setInterval(() => {
       sec -= 1;
       if (sec > 0) {
-        statusDiv.textContent = `再生まで ${sec} 秒...`;
+        showFullscreenCountdown("スタートまで", sec);
       } else {
         clearInterval(countdown2sTimer);
         countdown2sTimer = null;
+        hideFullscreenCountdown();
         socket.emit('beginPlayback', currentRoom);
       }
     }, 1000);
@@ -790,11 +864,11 @@
     audioPlayer.currentTime = 0;
 
     nowPlayingLabel.style.display = 'inline-block';
-    countdownFiveSecLabel.style.display = 'none';
     answerRevealLabel.style.display = 'none';
     selfJudgeArea.style.display = 'none';
+    isCurrentBuzzerMe = false;
+    canSelfJudge = false;
 
-    // カウント後、ボタンの中の文字を「Answer」にし、再生中のみ押せるようにする
     isPlayingNow = true;
     setBuzzButtonState({ enabled: true, label: 'Answer' });
     statusDiv.textContent = "♪ 再生中！";
@@ -822,39 +896,45 @@
     }
   });
 
-  // ボタンが押されたら、5秒カウントダウン -> 0になってから0.7秒後に答え表示＆自己判定
-  socket.on('buzzed', ({ winnerName, elapsedTime }) => {
+  // ボタンが押されたら、5秒カウントダウン（画面全体に大きく） -> 0から0.7秒後（表示なし）に答え表示＆回答者のみ自己判定
+  socket.on('buzzed', ({ winnerId, winnerName, elapsedTime }) => {
     clearAllTimers();
     audioPlayer.pause();
     isPlayingNow = false;
     nowPlayingLabel.style.display = 'none';
     setBuzzButtonState({ enabled: false, label: 'Answer' });
 
-    statusDiv.textContent = `${winnerName} さんが押しました（${elapsedTime}秒）`;
+    isCurrentBuzzerMe = (myId && winnerId === myId);
+    canSelfJudge = false;
     answerRevealLabel.style.display = 'none';
     selfJudgeArea.style.display = 'none';
-    canSelfJudge = false;
+
+    statusDiv.textContent = `${winnerName} さんが押しました（${elapsedTime}秒）`;
 
     let fiveSec = 5;
-    countdownFiveSecLabel.style.display = 'inline-block';
-    countdownFiveSecLabel.textContent = `カウントダウン: ${fiveSec}`;
+    showFullscreenCountdown("カウントダウン", fiveSec);
 
     countdown5sTimer = setInterval(() => {
       fiveSec -= 1;
       if (fiveSec > 0) {
-        countdownFiveSecLabel.textContent = `カウントダウン: ${fiveSec}`;
+        showFullscreenCountdown("カウントダウン", fiveSec);
       } else {
         clearInterval(countdown5sTimer);
         countdown5sTimer = null;
-        countdownFiveSecLabel.textContent = `カウントダウン: 0`;
+        hideFullscreenCountdown();
 
-        // 0になってから0.7秒後（カウント表示なし）にボタンの上に答えを表示し自己判定
+        // 0になってから0.7秒後（カウント表示なし）に答えを全員に表示し、回答者本人のみ自己判定を表示
         afterZero700msTimer = setTimeout(() => {
-          countdownFiveSecLabel.style.display = 'none';
           answerRevealLabel.style.display = 'inline-block';
-          answerRevealLabel.textContent = `答え: ${pendingAnswerTitle || '（曲名未設定）'}`;
-          canSelfJudge = true;
-          selfJudgeArea.style.display = 'block';
+          answerRevealLabel.textContent = `答え: ${formatSongAnswer(rawTrackTitle)}`;
+
+          if (isCurrentBuzzerMe) {
+            canSelfJudge = true;
+            selfJudgeArea.style.display = 'block';
+          } else {
+            canSelfJudge = false;
+            selfJudgeArea.style.display = 'none';
+          }
         }, 700);
       }
     }, 1000);
@@ -868,30 +948,39 @@
   });
 
   function judge(isCorrect) {
-    if (!canSelfJudge) return;
+    if (!canSelfJudge || !isCurrentBuzzerMe) return;
     canSelfJudge = false;
     selfJudgeArea.style.display = 'none';
     socket.emit('judge', { roomId: currentRoom, isCorrect });
   }
 
   function throughBuzz() {
+    if (!isCurrentBuzzerMe) return;
     clearAllTimers();
+    isCurrentBuzzerMe = false;
     canSelfJudge = false;
     selfJudgeArea.style.display = 'none';
     answerRevealLabel.style.display = 'none';
-    countdownFiveSecLabel.style.display = 'none';
+    nearMissArea.style.display = 'none';
+    nearMissArea.innerHTML = '';
     socket.emit('throughBuzz', currentRoom);
   }
 
-  socket.on('judged', ({ isCorrect, winnerName }) => {
+  // 自己判定後：結果を全員に表示、正解/誤答演出、ボタンを「準備OK」に戻す
+  socket.on('judged', ({ isCorrect, winnerId, winnerName }) => {
     clearAllTimers();
     isPlayingNow = false;
+    isCurrentBuzzerMe = false;
+    canSelfJudge = false;
+
     nowPlayingLabel.style.display = 'none';
-    countdownFiveSecLabel.style.display = 'none';
     selfJudgeArea.style.display = 'none';
 
-    // 曲が流れていないときはボタンは押せないようにする
-    setBuzzButtonState({ enabled: false, label: '準備OK' });
+    lastEffectTargetId = winnerId;
+    lastEffectType = isCorrect ? 'correct' : 'wrong';
+
+    // 結果表示と同時にボタンを「準備OK」にし、次の準備OKを押せるようにする
+    setBuzzButtonState({ enabled: true, label: '準備OK' });
     nextTrackBtn.disabled = !isHostUser;
 
     judgeResultBanner.style.display = 'block';
@@ -902,13 +991,12 @@
       judgeResultBanner.className = 'banner-wrong';
       judgeResultBanner.textContent = `❌ ${winnerName} さん 不正解！ (-1pt)`;
     }
-    statusDiv.textContent = "判定完了";
+    statusDiv.textContent = "結果表示中：全員「準備OK」を押してください";
   });
 
   socket.on('buzzCleared', () => {
     clearAllTimers();
     answerRevealLabel.style.display = 'none';
-    countdownFiveSecLabel.style.display = 'none';
     nearMissArea.style.display = 'none';
     nearMissArea.innerHTML = '';
 
@@ -930,18 +1018,27 @@
         card.classList.add('ready-done');
       }
 
+      const showEffect = lastEffectTargetId && u.id === lastEffectTargetId && lastEffectType;
+      const correctEffectClass = showEffect && lastEffectType === 'correct' ? 'flash-correct' : '';
+      const wrongEffectClass = showEffect && lastEffectType === 'wrong' ? 'flash-wrong' : '';
+
       const tagText = u.isHost ? '出題者' : (u.isReady ? '準備OK' : '待機中');
       card.innerHTML = `
         <div class="player-name">${u.name}</div>
         <div class="player-meta">${tagText}</div>
         <div class="player-scores">
-          <span class="pt-num">${u.score} pt</span>
-          <span class="correct-num">○${u.correctCount || 0}</span>
-          <span class="wrong-num">×${u.wrongCount || 0}</span>
+          <span class="pt-num score-box">${u.score} pt</span>
+          <span class="correct-num score-box ${correctEffectClass}">○${u.correctCount || 0}</span>
+          <span class="wrong-num score-box ${wrongEffectClass}">×${u.wrongCount || 0}</span>
         </div>
       `;
       playersGrid.appendChild(card);
     });
+
+    if (phase === 'ready_wait' || phase === 'countdown_2s' || phase === 'playing') {
+      lastEffectTargetId = null;
+      lastEffectType = null;
+    }
   });
 
   document.addEventListener('keydown', (e) => {
