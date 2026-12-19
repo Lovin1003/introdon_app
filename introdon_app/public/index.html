@@ -489,7 +489,7 @@
       <button class="btn-through" onclick="throughBuzz()">🔄 スルー (解除)</button>
     </div>
 
-    <audio id="audioPlayer" playsinline></audio>
+    <audio id="audioPlayer" playsinline preload="auto"></audio>
 
     <!-- 参加者カード一覧 -->
     <h3>参加者＆スコア</h3>
@@ -510,6 +510,9 @@
   let hostPlaylist = [];
   let currentTrackIndex = 0;
   let trackIssued = false;
+  let currentObjectUrl = null;
+  let audioUnlocked = false;
+  let needsTapToPlayAudio = false;
 
   // 再生・タイマー・判定状態
   let playStartTime = null;
@@ -566,6 +569,91 @@
     return fileName.replace(/\.mp3$/i, '');
   }
 
+  function dataUrlToBlobUrl(dataUrl) {
+    if (!dataUrl || typeof dataUrl !== 'string') return null;
+    if (currentObjectUrl) {
+      URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = null;
+    }
+    try {
+      const parts = dataUrl.split(',');
+      if (parts.length < 2) return dataUrl;
+      const mimeMatch = parts[0].match(/data:(.*?);base64/);
+      const mime = mimeMatch ? mimeMatch[1] : 'audio/mpeg';
+      const binaryStr = atob(parts[1]);
+      const len = binaryStr.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      currentObjectUrl = URL.createObjectURL(blob);
+      return currentObjectUrl;
+    } catch (_) {
+      return dataUrl;
+    }
+  }
+
+  function loadAudioSource(audioData) {
+    audioPlayer.pause();
+    audioPlayer.currentTime = 0;
+    if (!audioData) {
+      audioPlayer.removeAttribute('src');
+      audioPlayer.load();
+      return;
+    }
+    const playableUrl = dataUrlToBlobUrl(audioData);
+    audioPlayer.src = playableUrl;
+    audioPlayer.load();
+  }
+
+  function unlockMobileAudio() {
+    if (audioUnlocked) return;
+    const prevMuted = audioPlayer.muted;
+    audioPlayer.muted = true;
+    const p = audioPlayer.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        audioPlayer.pause();
+        audioPlayer.currentTime = 0;
+        audioPlayer.muted = prevMuted;
+        audioUnlocked = true;
+      }).catch(() => {
+        audioPlayer.muted = prevMuted;
+      });
+    } else {
+      audioPlayer.muted = prevMuted;
+      audioUnlocked = true;
+    }
+  }
+
+  function tryStartAudioPlayback() {
+    audioPlayer.muted = false;
+    audioPlayer.currentTime = 0;
+    const p = audioPlayer.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        needsTapToPlayAudio = false;
+        statusDiv.textContent = "♪ 再生中！";
+      }).catch(() => {
+        needsTapToPlayAudio = true;
+        statusDiv.textContent = "♪ 再生中（画面やボタンをタップすると音が鳴ります）";
+      });
+    }
+  }
+
+  // スマホで再生ブロックされた場合のタップ救済
+  document.addEventListener('pointerdown', () => {
+    unlockMobileAudio();
+    if (needsTapToPlayAudio && isPlayingNow && audioPlayer.paused) {
+      audioPlayer.muted = false;
+      audioPlayer.play().then(() => {
+        needsTapToPlayAudio = false;
+        statusDiv.textContent = "♪ 再生中！";
+      }).catch(() => {});
+    }
+  });
+
   function showFullscreenCountdown(caption, numText) {
     fsCountdownCaption.textContent = caption;
     fsCountdownNumber.textContent = String(numText);
@@ -588,11 +676,6 @@
     document.getElementById('joinRoomScreen').style.display = isCreate ? 'none' : 'block';
   }
 
-  function primeAudio() {
-    audioPlayer.play().catch(() => {});
-    audioPlayer.pause();
-  }
-
   function createRoom() {
     clearEntryError();
     const roomId = document.getElementById('createRoomName').value.trim();
@@ -601,7 +684,7 @@
       showEntryError("部屋の名前とあなたの名前を入力してください。");
       return;
     }
-    primeAudio();
+    unlockMobileAudio();
     socket.emit('createRoom', { roomId, userName });
   }
 
@@ -613,7 +696,7 @@
       showEntryError("部屋の名前とあなたの名前を入力してください。");
       return;
     }
-    primeAudio();
+    unlockMobileAudio();
     socket.emit('joinRoom', { roomId, userName });
   }
 
@@ -621,7 +704,16 @@
     showEntryError(message);
   });
 
-  socket.on('joinedSuccess', ({ roomId, userName, isHost, isNoHostMode: roomNoHost, currentTitle, currentIndex, totalTracks }) => {
+  socket.on('joinedSuccess', ({
+    roomId,
+    userName,
+    isHost,
+    isNoHostMode: roomNoHost,
+    currentTitle,
+    currentIndex,
+    totalTracks,
+    currentAudioData
+  }) => {
     clearEntryError();
     currentRoom = roomId;
     isHostUser = isHost;
@@ -631,6 +723,9 @@
     }
     if (totalTracks > 0) {
       trackInfoDiv.textContent = `第 ${(currentIndex || 0) + 1} 問 / 全 ${totalTracks} 曲`;
+    }
+    if (currentAudioData) {
+      loadAudioSource(currentAudioData);
     }
 
     document.getElementById('entryContainer').style.display = 'none';
@@ -801,6 +896,7 @@
 
   function joinAsPlayer() {
     if (!playlistSetDone) return;
+    unlockMobileAudio();
     isNoHostMode = true;
     isHostUser = false;
     document.getElementById('hostControls').style.display = 'none';
@@ -823,14 +919,12 @@
 
   socket.on('trackLoaded', ({ trackIndex, totalTracks, audioData, title }) => {
     clearAllTimers();
-    audioPlayer.pause();
-    audioPlayer.currentTime = 0;
-    audioPlayer.src = audioData;
-    audioPlayer.load();
+    loadAudioSource(audioData);
 
     rawTrackTitle = title || "";
     playStartTime = null;
     isPlayingNow = false;
+    needsTapToPlayAudio = false;
     isCurrentBuzzerMe = false;
     canSelfJudge = false;
 
@@ -855,8 +949,8 @@
 
   function onBuzzButtonClick() {
     if (buzzBtn.disabled) return;
+    unlockMobileAudio();
 
-    // 再生中（ボタン文字が Answer のとき）は早押し
     if (isPlayingNow) {
       const nowPerf = performance.now();
       const elapsedSec = (playStartTime !== null && nowPerf >= playStartTime)
@@ -864,6 +958,7 @@
         : 0;
 
       isPlayingNow = false;
+      needsTapToPlayAudio = false;
       nowPlayingLabel.style.display = 'none';
       setBuzzButtonState({ enabled: false, label: 'Answer' });
 
@@ -875,7 +970,6 @@
       return;
     }
 
-    // 準備OKにする
     setBuzzButtonState({ enabled: false, label: '準備OK' });
     socket.emit('buttonAction', {
       roomId: currentRoom,
@@ -887,6 +981,7 @@
   socket.on('startTwoSecCountdown', () => {
     clearAllTimers();
     playStartTime = null;
+    needsTapToPlayAudio = false;
     setBuzzButtonState({ enabled: false, label: '準備OK' });
     nowPlayingLabel.style.display = 'none';
     answerRevealLabel.style.display = 'none';
@@ -913,9 +1008,6 @@
   // 2秒カウント後：曲再生開始、ボタン文字は「Answer」、上に「Now Playing」
   socket.on('playSong', () => {
     clearAllTimers();
-    audioPlayer.currentTime = 0;
-
-    // 再生開始時刻をここで一度だけ正確に記録
     playStartTime = performance.now();
 
     nowPlayingLabel.style.display = 'inline-block';
@@ -929,17 +1021,13 @@
     statusDiv.textContent = "♪ 再生中！";
     nextTrackBtn.disabled = true;
 
-    const p = audioPlayer.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {
-        statusDiv.textContent = "♪ 再生中（タップで音声有効化）";
-      });
-    }
+    tryStartAudioPlayback();
   });
 
   audioPlayer.addEventListener('ended', () => {
     if (isPlayingNow) {
       isPlayingNow = false;
+      needsTapToPlayAudio = false;
       nowPlayingLabel.style.display = 'none';
       setBuzzButtonState({ enabled: false, label: 'Answer' });
       statusDiv.textContent = "曲が終了しました（再生終了後は押せません）";
@@ -951,6 +1039,7 @@
     clearAllTimers();
     audioPlayer.pause();
     isPlayingNow = false;
+    needsTapToPlayAudio = false;
     nowPlayingLabel.style.display = 'none';
     setBuzzButtonState({ enabled: false, label: 'Answer' });
 
@@ -973,7 +1062,6 @@
         countdown5sTimer = null;
         hideFullscreenCountdown();
 
-        // 0になってから0.7秒後（カウント表示なし）に答えを全員に表示し、回答者本人のみ自己判定を表示
         afterZero700msTimer = setTimeout(() => {
           answerRevealLabel.style.display = 'inline-block';
           answerRevealLabel.textContent = `答え: ${formatSongAnswer(rawTrackTitle)}`;
@@ -1020,6 +1108,7 @@
   socket.on('judged', ({ isCorrect, winnerId, winnerName }) => {
     clearAllTimers();
     isPlayingNow = false;
+    needsTapToPlayAudio = false;
     isCurrentBuzzerMe = false;
     canSelfJudge = false;
 
@@ -1054,7 +1143,7 @@
     nowPlayingLabel.style.display = 'inline-block';
     setBuzzButtonState({ enabled: true, label: 'Answer' });
     statusDiv.textContent = "スルーされました（再生中）";
-    audioPlayer.play().catch(() => {});
+    tryStartAudioPlayback();
   });
 
   socket.on('roomStateUpdate', ({ users, currentBuzzer, phase, currentTitle, currentIndex, totalTracks }) => {
