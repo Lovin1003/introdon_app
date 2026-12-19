@@ -84,6 +84,19 @@
       color: #ffffff;
     }
 
+    .entry-error-box {
+      margin: 12px auto 4px;
+      max-width: 460px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: #fee2e2;
+      border: 2px solid #ef4444;
+      color: #991b1b;
+      font-weight: bold;
+      font-size: 0.92rem;
+      display: none;
+    }
+
     input[type="text"], button {
       font-size: 1rem;
       padding: 10px 14px;
@@ -350,7 +363,6 @@
     .wrong-num { color: #b91c1c; }
     .pt-num { color: #1d4ed8; }
 
-    /* 動画参考：正解時の緑フラッシュ＆誤答時の赤シェイク */
     .flash-correct {
       background-color: #16a34a !important;
       color: #ffffff !important;
@@ -406,6 +418,8 @@
       <input type="text" id="joinUserName" placeholder="あなたの名前"><br><br>
       <button class="btn-action" onclick="joinRoom()">この部屋に入る</button>
     </div>
+
+    <div id="entryErrorBox" class="entry-error-box"></div>
   </div>
 
   <!-- メインゲーム画面 -->
@@ -521,6 +535,7 @@
   const fsCountdownCaption = document.getElementById('fsCountdownCaption');
   const fsCountdownNumber = document.getElementById('fsCountdownNumber');
 
+  const entryErrorBox = document.getElementById('entryErrorBox');
   const statusDiv = document.getElementById('status');
   const trackInfoDiv = document.getElementById('trackInfo');
   const loadedCountDiv = document.getElementById('loadedCount');
@@ -535,6 +550,16 @@
   socket.on('connect', () => {
     myId = socket.id;
   });
+
+  function showEntryError(msg) {
+    entryErrorBox.textContent = msg;
+    entryErrorBox.style.display = 'block';
+  }
+
+  function clearEntryError() {
+    entryErrorBox.textContent = '';
+    entryErrorBox.style.display = 'none';
+  }
 
   function formatSongAnswer(fileName) {
     if (!fileName) return '（曲名未設定）';
@@ -555,6 +580,7 @@
   }
 
   function switchEntryScreen(mode) {
+    clearEntryError();
     const isCreate = mode === 'create';
     document.getElementById('tabCreate').classList.toggle('active', isCreate);
     document.getElementById('tabJoin').classList.toggle('active', !isCreate);
@@ -568,10 +594,11 @@
   }
 
   function createRoom() {
+    clearEntryError();
     const roomId = document.getElementById('createRoomName').value.trim();
     const userName = document.getElementById('createUserName').value.trim();
     if (!roomId || !userName) {
-      alert("部屋の名前とあなたの名前を入力してください");
+      showEntryError("部屋の名前とあなたの名前を入力してください。");
       return;
     }
     primeAudio();
@@ -579,20 +606,32 @@
   }
 
   function joinRoom() {
+    clearEntryError();
     const roomId = document.getElementById('joinRoomName').value.trim();
     const userName = document.getElementById('joinUserName').value.trim();
     if (!roomId || !userName) {
-      alert("部屋の名前とあなたの名前を入力してください");
+      showEntryError("部屋の名前とあなたの名前を入力してください。");
       return;
     }
     primeAudio();
     socket.emit('joinRoom', { roomId, userName });
   }
 
-  socket.on('joinedSuccess', ({ roomId, userName, isHost, isNoHostMode: roomNoHost }) => {
+  socket.on('entryError', ({ message }) => {
+    showEntryError(message);
+  });
+
+  socket.on('joinedSuccess', ({ roomId, userName, isHost, isNoHostMode: roomNoHost, currentTitle, currentIndex, totalTracks }) => {
+    clearEntryError();
     currentRoom = roomId;
     isHostUser = isHost;
     isNoHostMode = roomNoHost;
+    if (currentTitle) {
+      rawTrackTitle = currentTitle;
+    }
+    if (totalTracks > 0) {
+      trackInfoDiv.textContent = `第 ${(currentIndex || 0) + 1} 問 / 全 ${totalTracks} 曲`;
+    }
 
     document.getElementById('entryContainer').style.display = 'none';
     document.getElementById('gamePanel').style.display = 'block';
@@ -691,10 +730,12 @@
 
   document.getElementById('multiFileInput').addEventListener('change', (e) => {
     handleAudioFilesSelection(e.target.files, 'files');
+    e.target.value = '';
   });
 
   document.getElementById('folderInput').addEventListener('change', (e) => {
     handleAudioFilesSelection(e.target.files, 'folder');
+    e.target.value = '';
   });
 
   function shufflePlaylist() {
@@ -737,7 +778,11 @@
   function issueCurrentTrack() {
     if (!isHostUser || hostPlaylist.length === 0) return;
     trackIssued = true;
-    hostSongTitleDiv.textContent = `出題中の曲名: ${formatSongAnswer(hostPlaylist[currentTrackIndex].name)}`;
+    const activeTitle = hostPlaylist[currentTrackIndex] ? hostPlaylist[currentTrackIndex].name : rawTrackTitle;
+    if (activeTitle) {
+      rawTrackTitle = activeTitle;
+    }
+    hostSongTitleDiv.textContent = `出題中の曲名: ${formatSongAnswer(rawTrackTitle)}`;
     statusDiv.textContent = "全員がボタンを押して「準備OK」にしてください";
     setBuzzButtonState({ enabled: true, label: '準備OK' });
   }
@@ -779,10 +824,12 @@
   socket.on('trackLoaded', ({ trackIndex, totalTracks, audioData, title }) => {
     clearAllTimers();
     audioPlayer.pause();
+    audioPlayer.currentTime = 0;
     audioPlayer.src = audioData;
     audioPlayer.load();
 
     rawTrackTitle = title || "";
+    playStartTime = null;
     isPlayingNow = false;
     isCurrentBuzzerMe = false;
     canSelfJudge = false;
@@ -811,11 +858,15 @@
 
     // 再生中（ボタン文字が Answer のとき）は早押し
     if (isPlayingNow) {
+      const nowPerf = performance.now();
+      const elapsedSec = (playStartTime !== null && nowPerf >= playStartTime)
+        ? (nowPerf - playStartTime) / 1000
+        : 0;
+
       isPlayingNow = false;
       nowPlayingLabel.style.display = 'none';
       setBuzzButtonState({ enabled: false, label: 'Answer' });
 
-      const elapsedSec = playStartTime ? (performance.now() - playStartTime) / 1000 : 0;
       socket.emit('buttonAction', {
         roomId: currentRoom,
         mode: 'buzz',
@@ -835,6 +886,7 @@
   // 全員が準備OKになったあとの2秒カウントダウン（画面全体に大きく表示）
   socket.on('startTwoSecCountdown', () => {
     clearAllTimers();
+    playStartTime = null;
     setBuzzButtonState({ enabled: false, label: '準備OK' });
     nowPlayingLabel.style.display = 'none';
     answerRevealLabel.style.display = 'none';
@@ -863,6 +915,9 @@
     clearAllTimers();
     audioPlayer.currentTime = 0;
 
+    // 再生開始時刻をここで一度だけ正確に記録
+    playStartTime = performance.now();
+
     nowPlayingLabel.style.display = 'inline-block';
     answerRevealLabel.style.display = 'none';
     selfJudgeArea.style.display = 'none';
@@ -875,15 +930,10 @@
     nextTrackBtn.disabled = true;
 
     const p = audioPlayer.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => {
-        playStartTime = performance.now();
-      }).catch(() => {
-        playStartTime = performance.now();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
         statusDiv.textContent = "♪ 再生中（タップで音声有効化）";
       });
-    } else {
-      playStartTime = performance.now();
     }
   });
 
@@ -904,7 +954,7 @@
     nowPlayingLabel.style.display = 'none';
     setBuzzButtonState({ enabled: false, label: 'Answer' });
 
-    isCurrentBuzzerMe = (myId && winnerId === myId);
+    isCurrentBuzzerMe = Boolean(myId && winnerId === myId);
     canSelfJudge = false;
     answerRevealLabel.style.display = 'none';
     selfJudgeArea.style.display = 'none';
@@ -979,7 +1029,6 @@
     lastEffectTargetId = winnerId;
     lastEffectType = isCorrect ? 'correct' : 'wrong';
 
-    // 結果表示と同時にボタンを「準備OK」にし、次の準備OKを押せるようにする
     setBuzzButtonState({ enabled: true, label: '準備OK' });
     nextTrackBtn.disabled = !isHostUser;
 
@@ -1000,6 +1049,7 @@
     nearMissArea.style.display = 'none';
     nearMissArea.innerHTML = '';
 
+    playStartTime = performance.now();
     isPlayingNow = true;
     nowPlayingLabel.style.display = 'inline-block';
     setBuzzButtonState({ enabled: true, label: 'Answer' });
@@ -1007,9 +1057,16 @@
     audioPlayer.play().catch(() => {});
   });
 
-  socket.on('roomStateUpdate', ({ users, currentBuzzer, phase }) => {
+  socket.on('roomStateUpdate', ({ users, currentBuzzer, phase, currentTitle, currentIndex, totalTracks }) => {
+    if (currentTitle) {
+      rawTrackTitle = currentTitle;
+    }
+    if (totalTracks > 0) {
+      trackInfoDiv.textContent = `第 ${(currentIndex || 0) + 1} 問 / 全 ${totalTracks} 曲`;
+    }
+
     playersGrid.innerHTML = "";
-    users.forEach(u => {
+    users.forEach((u) => {
       const card = document.createElement('div');
       card.className = 'player-card';
       if (currentBuzzer && u.id === currentBuzzer) {
