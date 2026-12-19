@@ -20,6 +20,7 @@ function createDefaultRoom() {
     totalTracks: 0,
     currentIndex: 0,
     currentTitle: '',
+    currentAudioData: null,
     phase: 'lobby' // 'lobby' | 'ready_wait' | 'countdown_2s' | 'playing' | 'buzzed' | 'judged'
   };
 }
@@ -89,7 +90,8 @@ io.on('connection', (socket) => {
       isNoHostMode: room.isNoHostMode,
       currentTitle: room.currentTitle,
       currentIndex: room.currentIndex,
-      totalTracks: room.totalTracks
+      totalTracks: room.totalTracks,
+      currentAudioData: room.currentAudioData
     });
 
     broadcastRoomState(cleanRoomId);
@@ -142,7 +144,8 @@ io.on('connection', (socket) => {
       isNoHostMode: room.isNoHostMode,
       currentTitle: room.currentTitle,
       currentIndex: room.currentIndex,
-      totalTracks: room.totalTracks
+      totalTracks: room.totalTracks,
+      currentAudioData: room.currentAudioData
     });
 
     broadcastRoomState(cleanRoomId);
@@ -181,6 +184,7 @@ io.on('connection', (socket) => {
 
     room.currentIndex = trackIndex;
     room.currentTitle = title || '';
+    room.currentAudioData = audioData || null;
     room.isBuzzed = false;
     room.currentBuzzer = null;
     room.winnerTime = null;
@@ -190,7 +194,7 @@ io.on('connection', (socket) => {
     io.to(roomId).emit('trackLoaded', {
       trackIndex: room.currentIndex + 1,
       totalTracks: room.totalTracks,
-      audioData,
+      audioData: room.currentAudioData,
       title: room.currentTitle
     });
 
