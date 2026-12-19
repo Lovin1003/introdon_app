@@ -120,7 +120,7 @@ io.on('connection', (socket) => {
     broadcastRoomState(roomId);
   });
 
-  // 1曲分の音声データをルームへ配信（曲名は出題時まで非公開）
+  // 1曲分の音声データをルームへ配信
   socket.on('sendTrackData', ({ roomId, trackIndex, audioData, title }) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -142,7 +142,7 @@ io.on('connection', (socket) => {
     broadcastRoomState(roomId);
   });
 
-  // 各自の早押しボタン押下：準備OK / 出題開始 / 早押し(Answer)
+  // 各自のボタン押下：準備OK / 早押し(Answer)
   socket.on('buttonAction', ({ roomId, mode, elapsedTime }) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -195,7 +195,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 2秒カウントダウン終了 -> 再生開始（ボタン文字は「Answer」、上に「Now Playing」）
+  // 2秒カウントダウン終了 -> 再生開始
   socket.on('beginPlayback', (roomId) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -207,24 +207,13 @@ io.on('connection', (socket) => {
     broadcastRoomState(roomId);
   });
 
-  // 出題者による手動再生開始（必要な場合）
-  socket.on('startPlay', (roomId) => {
-    const room = rooms[roomId];
-    if (!room) return;
-    room.phase = 'countdown_2s';
-    room.isBuzzed = false;
-    room.currentBuzzer = null;
-    room.winnerTime = null;
-    io.to(roomId).emit('startTwoSecCountdown');
-    broadcastRoomState(roomId);
-  });
-
-  // 自己判定 / 判定（正解:+1pt / 不正解:-1pt）
+  // 自己判定（正解:+1pt / 不正解:-1pt）
   socket.on('judge', ({ roomId, isCorrect }) => {
     const room = rooms[roomId];
     if (!room) return;
 
-    const targetUser = room.currentBuzzer ? room.users[room.currentBuzzer] : room.users[socket.id];
+    const targetId = room.currentBuzzer || socket.id;
+    const targetUser = room.users[targetId];
     if (targetUser) {
       if (isCorrect) {
         targetUser.score += 1;
@@ -243,6 +232,7 @@ io.on('connection', (socket) => {
 
     io.to(roomId).emit('judged', {
       isCorrect,
+      winnerId: targetId,
       winnerName: targetUser ? targetUser.name : ''
     });
 
