@@ -177,6 +177,21 @@ io.on('connection', (socket) => {
     broadcastRoomState(roomId);
   });
 
+  // 出題者なしモードから「出題者ありモード」へ戻す
+  socket.on('switchToHostMode', (roomId) => {
+    const room = rooms[roomId];
+    if (!room) return;
+    room.isNoHostMode = false;
+    Object.values(room.users).forEach((u) => {
+      u.isHost = (u.id === socket.id);
+      u.isReady = false;
+    });
+    io.to(roomId).emit('hostModeRestored', {
+      hostUserId: socket.id
+    });
+    broadcastRoomState(roomId);
+  });
+
   // 1曲分の音声データをルームへ配信
   socket.on('sendTrackData', ({ roomId, trackIndex, audioData, title }) => {
     const room = rooms[roomId];
