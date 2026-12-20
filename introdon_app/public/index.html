@@ -428,6 +428,7 @@
       <span id="roomLabel" style="font-weight:bold;"></span>
       <span id="myRoleBadge" class="role-badge">出題者</span>
       <span id="trackInfo">進捗: 未読み込み</span>
+      <button id="returnHostBtn" class="btn-action" onclick="returnToHostMode()" style="display: none; padding: 5px 12px; font-size: 0.85rem;">🎤 出題者に戻る</button>
     </div>
 
     <!-- 出題者パネル -->
@@ -533,6 +534,7 @@
   const startIssueBtn = document.getElementById('startIssueBtn');
   const nextTrackBtn = document.getElementById('nextTrackBtn');
   const joinAsPlayerBtn = document.getElementById('joinAsPlayerBtn');
+  const returnHostBtn = document.getElementById('returnHostBtn');
 
   const fsCountdownOverlay = document.getElementById('fullscreenCountdown');
   const fsCountdownCaption = document.getElementById('fsCountdownCaption');
@@ -642,7 +644,6 @@
     }
   }
 
-  // スマホで再生ブロックされた場合のタップ救済
   document.addEventListener('pointerdown', () => {
     unlockMobileAudio();
     if (needsTapToPlayAudio && isPlayingNow && audioPlayer.paused) {
@@ -734,6 +735,7 @@
 
     updateRoleBadge();
     document.getElementById('hostControls').style.display = isHostUser && !isNoHostMode ? 'block' : 'none';
+    returnHostBtn.style.display = isNoHostMode ? 'inline-block' : 'none';
     setBuzzButtonState({ enabled: false, label: '準備OK' });
   });
 
@@ -900,10 +902,15 @@
     isNoHostMode = true;
     isHostUser = false;
     document.getElementById('hostControls').style.display = 'none';
+    returnHostBtn.style.display = 'inline-block';
     updateRoleBadge();
     statusDiv.textContent = "出題者なしモードになりました！各自「準備OK」を押してください";
     setBuzzButtonState({ enabled: true, label: '準備OK' });
     socket.emit('switchToNoHostMode', currentRoom);
+  }
+
+  function returnToHostMode() {
+    socket.emit('switchToHostMode', currentRoom);
   }
 
   socket.on('noHostModeEnabled', ({ targetUserId }) => {
@@ -912,9 +919,27 @@
       isHostUser = false;
       document.getElementById('hostControls').style.display = 'none';
     }
+    returnHostBtn.style.display = 'inline-block';
     updateRoleBadge();
     statusDiv.textContent = "出題者なしモード！全員「準備OK」を押してください";
     setBuzzButtonState({ enabled: true, label: '準備OK' });
+  });
+
+  socket.on('hostModeRestored', ({ hostUserId }) => {
+    isNoHostMode = false;
+    isHostUser = (myId === hostUserId);
+    document.getElementById('hostControls').style.display = isHostUser ? 'block' : 'none';
+    returnHostBtn.style.display = 'none';
+    updateRoleBadge();
+
+    if (isHostUser) {
+      statusDiv.textContent = "出題者ありモードに戻りました。次の操作を行ってください";
+      nextTrackBtn.disabled = false;
+      setBuzzButtonState({ enabled: true, label: '準備OK' });
+    } else {
+      statusDiv.textContent = "出題者ありモードに戻りました。出題をお待ちください";
+      setBuzzButtonState({ enabled: false, label: '準備OK' });
+    }
   });
 
   socket.on('trackLoaded', ({ trackIndex, totalTracks, audioData, title }) => {
